@@ -1,0 +1,11 @@
+# Ignore files not needed in Docker build for frontend
+node_modules/
+dist/
+cache/
+*.log
+*.tmp
+*.bak
+.dockerignore
+.git/
+.env
+.vite/

@@ -1,0 +1,12 @@
+# Ignore files not needed in Docker build for backend
+node_modules/
+dist/
+cache/
+*.log
+*.tmp
+*.bak
+.dockerignore
+.git/
+.env
+*.db
+uploads/

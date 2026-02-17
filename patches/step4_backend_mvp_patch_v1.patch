@@ -1,0 +1,128 @@
+*** Begin Patch
+*** Update File: backend/cmd/ultimabbs/main.go
+@@
+-package main
+-
+-import (
+-    "encoding/json"
+-    "fmt"
+-    "log"
+-    "net/http"
+-)
+-
+-func main() {
+-    mux := http.NewServeMux()
+-
+-    // Health Check Endpoint
+-    mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+-        w.Header().Set("Content-Type", "application/json")
+-        json.NewEncoder(w).Encode(map[string]string{
+-            "status":  "ok",
+-            "service": "ultimabbs",
+-        })
+-    })
+-
+-    // WebSocket Stub Endpoint
+-    mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+-        w.Header().Set("Content-Type", "text/plain")
+-        w.Write([]byte("WebSocket endpoint — not yet implemented"))
+-    })
+-
+-    // Auth Stubs
+-    mux.HandleFunc("/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
+-        w.Header().Set("Content-Type", "application/json")
+-        json.NewEncoder(w).Encode(map[string]string{
+-            "token": "stub-jwt-token-for-anonymous-user", // Placeholder
+-            "user":  "anonymous",
+-        })
+-    })
+-
+-    mux.HandleFunc("/api/auth/register", func(w http.ResponseWriter, r *http.Request) {
+-        w.Header().Set("Content-Type", "application/json")
+-        json.NewEncoder(w).Encode(map[string]string{
+-            "message": "registration stub — not yet implemented",
+-        })
+-    })
+-
+-    // Board Endpoints
+-    mux.HandleFunc("/api/boards", func(w http.ResponseWriter, r *http.Request) {
+-        w.Header().Set("Content-Type", "application/json")
+-        boards := []Board{
+-            {ID: "1", Name: "General", Description: "Allgemeines Board", Type: "local"},
+-            {ID: "2", Name: "Files", Description: "File Areas", Type: "file"},
+-        }
+-        json.NewEncoder(w).Encode(boards)
+-    })
+-
+-    // Placeholder: weitere Endpunkte (Messages, File Areas, etc.) folgen in MVP-Iterationen
+-
+-    port := ":8080"
+-    fmt.Printf("🖥️  UltimaBBS Backend starting on %s\n", port)
+-    log.Fatal(http.ListenAndServe(port, mux))
+-}
++package main
++
++import (
++    "encoding/json"
++    "fmt"
++    "log"
++    "net/http"
++)
++
++type Board struct {
++    ID          string `json:"id"`
++    Name        string `json:"name"`
++    Description string `json:"description"`
++    Type        string `json:"type"`
++}
++
++func main() {
++    mux := http.NewServeMux()
++
++    // Health Check Endpoint
++    mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
++        w.Header().Set("Content-Type", "application/json")
++        json.NewEncoder(w).Encode(map[string]string{
++            "status":  "ok",
++            "service": "ultimabbs",
++        })
++    })
++
++    // WebSocket Stub Endpoint
++    mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
++        w.Header().Set("Content-Type", "text/plain")
++        w.Write([]byte("WebSocket endpoint — not yet implemented"))
++    })
++
++    // Auth Stubs
++    mux.HandleFunc("/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
++        w.Header().Set("Content-Type", "application/json")
++        json.NewEncoder(w).Encode(map[string]string{
++            "token": "stub-jwt-token-for-anonymous-user", // Placeholder
++            "user":  "anonymous",
++        })
++    })
++
++    mux.HandleFunc("/api/auth/register", func(w http.ResponseWriter, r *http.Request) {
++        w.Header().Set("Content-Type", "application/json")
++        json.NewEncoder(w).Encode(map[string]string{
++            "message": "registration stub — not yet implemented",
++        })
++    })
++
++    // Board Endpoints
++    mux.HandleFunc("/api/boards", func(w http.ResponseWriter, r *http.Request) {
++        w.Header().Set("Content-Type", "application/json")
++        boards := []Board{
++            {ID: "1", Name: "General", Description: "Allgemeines Board", Type: "local"},
++            {ID: "2", Name: "Files", Description: "File Areas", Type: "file"},
++        }
++        json.NewEncoder(w).Encode(boards)
++    })
++
++    port := ":8080"
++    fmt.Printf("🖥️  UltimaBBS Backend starting on %s\n", port)
++    log.Fatal(http.ListenAndServe(port, mux))
++}
+*** End Patch
+*** End Patch
