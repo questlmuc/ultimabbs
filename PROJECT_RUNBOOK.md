@@ -181,3 +181,38 @@ Erwarteter Output: `✅ ALL TESTS PASSED`
 ---
 
 *Erstellt: 2026-02-17 | Projekt: UltimaBBS | Autor: Questl2000 👾*
+
+## JWT Authentication
+
+### Setup
+1.  Ensure PostgreSQL is running.
+2.  Set the `JWT_SECRET` environment variable (recommended) or use the default.
+3.  Build and run the backend: `docker compose build backend && docker compose up -d backend`
+
+### Endpoints
+-   **POST **: Register a new user.
+    *   Body: `{"username": "...", "password": "..."}`
+    -   Response: `{"message":"registered","user_id":"..."}` (201 Created)
+-   **POST **: Authenticate user and get JWT.
+    *   Body: `{"username": "...", "password": "..."}`
+    -   Response: `{"token":"...","username":"...","role":"..."}` (200 OK)
+-   **GET **: Get current user info (requires Auth header).
+    *   Header: `Authorization: Bearer <token>`
+    -   Response: `{"user_id":"...","username":"...","role":"..."}` (200 OK)
+-   **POST **: Create a new message (requires Auth header).
+    *   Header: `Authorization: Bearer <token>`
+    -   Body: `{"board_id":"...", "subject":"...", "body":"..."}`
+    -   Response: Created message object (201 Created)
+-   **POST **: Create a new file area (requires Auth header).
+    *   Header: `Authorization: Bearer <token>`
+    -   Body: `{"board_id":"...", "name":"...", "description":"..."}`
+    -   Response: Created file area object (201 Created)
+-   **GET **: List all boards (public).
+-   **GET **: Service health check (public).
+
+### Security Notes
+-   Passwords are hashed using bcrypt (cost 10).
+-   JWTs are signed with HS256 and expire after 24 hours.
+-   Sensitive endpoints require a valid JWT.
+-   CORS is enabled for all requests.
+
