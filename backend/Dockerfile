@@ -1,6 +1,7 @@
-FROM golang:1.20-alpine
+FROM golang:1.24-alpine
 WORKDIR /app
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
 RUN go build -o /ultimabbs ./cmd/ultimabbs
 EXPOSE 8080

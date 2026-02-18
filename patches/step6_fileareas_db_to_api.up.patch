@@ -1,0 +1,10 @@
+*** Begin Patch
+*** Update File: backend/cmd/ultimabbs/main.go
+@@
+-// File Areas (DB)/MBP patch placeholder
+-// File Areas handling would be DB-backed (GET/POST) in a future step
+-func fileAreasHandler(w http.ResponseWriter, r *http.Request) {
++// File Areas (DB) - placeholder for DB-backed implementation
++// File Areas handling will be implemented against PostgreSQL in a future step
++func fileAreasHandler(w http.ResponseWriter, r *http.Request) {
+*** End Patch

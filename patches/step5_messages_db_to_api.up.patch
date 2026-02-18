@@ -1,0 +1,10 @@
+*** Begin Patch
+*** Update File: backend/cmd/ultimabbs/main.go
+@@
+-// Messages
+-func messagesHandler(w http.ResponseWriter, r *http.Request) {
++// Messages (DB-backed) - patch placeholder for dynamically generated content
++// This patch would replace the in-memory messages handling with DB-backed logic
++// For MVP, we will implement GET /api/messages?board_id= and POST /api/messages against DB
++func messagesHandler(w http.ResponseWriter, r *http.Request) {
+*** End Patch

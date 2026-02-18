@@ -1,15 +1,17 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
-	"sync"
+	"os"
 	"time"
-)
 
-// --- Models ---
+	_ "github.com/lib/pq"
+	"github.com/google/uuid"
+)
 
 type Board struct {
 	ID          string `json:"id"`
@@ -29,53 +31,190 @@ type Message struct {
 
 type FileArea struct {
 	ID          string `json:"id"`
+	BoardID     string `json:"board_id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	FileCount   int    `json:"file_count"`
 	CreatedAt   string `json:"created_at"`
 }
 
-// --- In-Memory Store (MVP, wird spaeter durch PostgreSQL ersetzt) ---
+var db *sql.DB
 
-var (
-	mu       sync.Mutex
-	msgIDSeq int
-	messages []Message
-
-	fileAreasMu sync.Mutex
-	faIDSeq     int
-	fileAreas   []FileArea
-)
-
-func init() {
-	now := time.Now().UTC().Format(time.RFC3339)
-	fileAreas = []FileArea{
-		{ID: "1", Name: "Uploads", Description: "Allgemeine Datei-Uploads", FileCount: 0, CreatedAt: now},
-		{ID: "2", Name: "Utils", Description: "Nuetzliche Tools & Utilities", FileCount: 0, CreatedAt: now},
-		{ID: "3", Name: "Games", Description: "Door Games & Demos", FileCount: 0, CreatedAt: now},
-		{ID: "4", Name: "Archives", Description: "Archiv-Dateien & NFOs", FileCount: 0, CreatedAt: now},
+func openDB() (*sql.DB, error) {
+	host := os.Getenv("DB_HOST")
+	if host == "" {
+		host = "localhost"
 	}
-	faIDSeq = 4
+	user := os.Getenv("DB_USER")
+	if user == "" {
+		user = "ultuser"
+	}
+	pass := os.Getenv("DB_PASSWORD")
+	if pass == "" {
+		pass = "ultpass"
+	}
+	name := os.Getenv("DB_NAME")
+	if name == "" {
+		name = "ultimabbs"
+	}
+
+	dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s sslmode=disable", host, user, pass, name)
+	return sql.Open("postgres", dsn)
 }
 
-func nextMsgID() string {
-	msgIDSeq++
-	return fmt.Sprintf("%d", msgIDSeq)
+func seedDB() {
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM boards").Scan(&count); err != nil {
+		log.Printf("seed: boards-count err: %v", err)
+		return
+	}
+	if count > 0 {
+		return
+	}
+	boards := []Board{
+		{ID: uuid.New().String(), Name: "General", Description: "Allgemeines Board", Type: "local"},
+		{ID: uuid.New().String(), Name: "Netmail", Description: "Private Nachrichten", Type: "netmail"},
+		{ID: uuid.New().String(), Name: "EchoMail", Description: "Netzwerk-Diskussionen", Type: "echomail"},
+		{ID: uuid.New().String(), Name: "Elite Circle", Description: "Nur fuer Elite-User", Type: "local"},
+	}
+	for _, b := range boards {
+		_, err := db.Exec("INSERT INTO boards (id, name, description, board_type) VALUES ($1, $2, $3, $4)", b.ID, b.Name, b.Description, b.Type)
+		if err != nil {
+			log.Printf("seed board %s: %v", b.Name, err)
+		}
+	}
+	log.Println("seedDB: boards seeded")
 }
-
-func nextFaID() string {
-	faIDSeq++
-	return fmt.Sprintf("%d", faIDSeq)
-}
-
-// --- Handlers ---
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
+	
+	dbStatus := "not initialized"
+	if db != nil {
+		if err := db.Ping(); err != nil {
+			dbStatus = "disconnected"
+		} else {
+			dbStatus = "connected"
+		}
+	}
+
+	statusMap := map[string]string{
 		"status":  "ok",
 		"service": "ultimabbs",
-	})
+		"db":      dbStatus,
+	}
+	json.NewEncoder(w).Encode(statusMap)
+}
+
+func boardsHandler(w http.ResponseWriter, r *http.Request) {
+	rows, err := db.Query("SELECT id, name, description, board_type FROM boards")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+	var boards []Board
+	for rows.Next() {
+		var b Board
+		if err := rows.Scan(&b.ID, &b.Name, &b.Description, &b.Type); err != nil {
+			continue
+		}
+		boards = append(boards, b)
+	}
+	if boards == nil {
+		boards = []Board{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(boards)
+}
+
+func messagesHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch r.Method {
+	case http.MethodGet:
+		boardID := r.URL.Query().Get("board_id")
+		var rows *sql.Rows
+		var err error
+		if boardID != "" {
+			rows, err = db.Query("SELECT id, board_id, author, subject, body, created_at FROM messages WHERE board_id = $1 ORDER BY created_at DESC", boardID)
+		} else {
+			rows, err = db.Query("SELECT id, board_id, author, subject, body, created_at FROM messages ORDER BY created_at DESC")
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer rows.Close()
+		var result []Message
+		for rows.Next() {
+			var m Message
+			if err := rows.Scan(&m.ID, &m.BoardID, &m.Author, &m.Subject, &m.Body, &m.CreatedAt); err != nil {
+				continue
+			}
+			result = append(result, m)
+		}
+		if result == nil { result = []Message{} }
+		json.NewEncoder(w).Encode(result)
+
+	case http.MethodPost:
+		var m Message
+		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+			http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+			return
+		}
+		m.ID = uuid.New().String()
+		m.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+		_, err := db.Exec("INSERT INTO messages (id, board_id, author, subject, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)", m.ID, m.BoardID, m.Author, m.Subject, m.Body, m.CreatedAt)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("db insert error: %v", err), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(m)
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func fileAreasHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodGet {
+		rows, err := db.Query("SELECT id, board_id, name, description, created_at FROM file_areas")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer rows.Close()
+		var areas []FileArea
+		for rows.Next() {
+			var fa FileArea
+			if err := rows.Scan(&fa.ID, &fa.BoardID, &fa.Name, &fa.Description, &fa.CreatedAt); err != nil {
+				continue
+			}
+			fa.FileCount = 0
+			areas = append(areas, fa)
+		}
+		if areas == nil { areas = []FileArea{} }
+		json.NewEncoder(w).Encode(areas)
+		return
+	}
+	if r.Method == http.MethodPost {
+		var fa FileArea
+		if err := json.NewDecoder(r.Body).Decode(&fa); err != nil {
+			http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+			return
+		}
+		fa.ID = uuid.New().String()
+		fa.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+		_, err := db.Exec("INSERT INTO file_areas (id, board_id, name, description, created_at) VALUES ($1,$2,$3,$4,$5)", fa.ID, fa.BoardID, fa.Name, fa.Description, fa.CreatedAt)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("db insert error: %v", err), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(fa)
+		return
+	}
 }
 
 func wsHandler(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +225,7 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 func loginHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
-		"token": "stub-jwt-token-for-anonymous-user",
+		"token": "stub-jwt-token-db-mode",
 		"user":  "anonymous",
 	})
 }
@@ -98,174 +237,37 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func boardsHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	boards := []Board{
-		{ID: "1", Name: "General", Description: "Allgemeines Board", Type: "local"},
-		{ID: "2", Name: "Netmail", Description: "Private Nachrichten", Type: "netmail"},
-		{ID: "3", Name: "EchoMail", Description: "Netzwerk-Diskussionen", Type: "echomail"},
-		{ID: "4", Name: "Elite Circle", Description: "Nur fuer Elite-User", Type: "local"},
-	}
-	json.NewEncoder(w).Encode(boards)
-}
-
-func messagesHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	switch r.Method {
-	case http.MethodGet:
-		boardID := r.URL.Query().Get("board_id")
-		mu.Lock()
-		var result []Message
-		for _, m := range messages {
-			if boardID == "" || m.BoardID == boardID {
-				result = append(result, m)
-			}
-		}
-		mu.Unlock()
-		if result == nil {
-			result = []Message{}
-		}
-		json.NewEncoder(w).Encode(result)
-
-	case http.MethodPost:
-		var msg Message
-		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
-			http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
-			return
-		}
-		mu.Lock()
-		msg.ID = nextMsgID()
-		msg.CreatedAt = time.Now().UTC().Format(time.RFC3339)
-		messages = append(messages, msg)
-		mu.Unlock()
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(msg)
-
-	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-	}
-}
-
-func fileAreasHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	switch r.Method {
-	case http.MethodGet:
-		fileAreasMu.Lock()
-		result := fileAreas
-		fileAreasMu.Unlock()
-		json.NewEncoder(w).Encode(result)
-
-	case http.MethodPost:
-		var fa FileArea
-		if err := json.NewDecoder(r.Body).Decode(&fa); err != nil {
-			http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
-			return
-		}
-		fileAreasMu.Lock()
-		fa.ID = nextFaID()
-		fa.FileCount = 0
-		fa.CreatedAt = time.Now().UTC().Format(time.RFC3339)
-		fileAreas = append(fileAreas, fa)
-		fileAreasMu.Unlock()
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(fa)
-
-	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-	}
-}
-
-func onelinerHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	switch r.Method {
-	case http.MethodGet:
-		oneliners := []map[string]string{
-			{"user": "SysOp", "text": "Welcome to UltimaBBS!", "date": "2026-02-17"},
-		}
-		json.NewEncoder(w).Encode(oneliners)
-
-	case http.MethodPost:
-		var entry map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
-			http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
-			return
-		}
-		entry["date"] = time.Now().UTC().Format("2006-01-02")
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(entry)
-
-	default:
-		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
-	}
-}
-
-func lastCallersHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	callers := []map[string]string{
-		{"user": "SysOp", "time": time.Now().UTC().Format(time.RFC3339), "node": "1"},
-	}
-	json.NewEncoder(w).Encode(callers)
-}
-
-func statsHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	mu.Lock()
-	msgCount := len(messages)
-	mu.Unlock()
-	fileAreasMu.Lock()
-	faCount := len(fileAreas)
-	fileAreasMu.Unlock()
-	stats := map[string]interface{}{
-		"total_users":      1,
-		"total_messages":   msgCount,
-		"total_boards":     4,
-		"total_file_areas": faCount,
-		"total_files":      0,
-		"bbs_name":         "UltimaBBS",
-		"version":          "0.1.0-mvp",
-		"uptime":           "running",
-	}
-	json.NewEncoder(w).Encode(stats)
-}
-
-// --- Main ---
-
 func main() {
+	var err error
+	db, err = openDB()
+	if err != nil {
+		log.Fatalf("DB open error: %v", err)
+	}
+	defer db.Close()
+	
+	for i := 0; i < 5; i++ {
+		if err = db.Ping(); err == nil {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if err != nil {
+		log.Printf("Warning: DB Ping failed (running without db?): %v", err)
+	} else {
+		log.Println("DB Connected successfully.")
+		seedDB()
+	}
+
 	mux := http.NewServeMux()
-
-	// Core
 	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/api/boards", boardsHandler)
+	mux.HandleFunc("/api/messages", messagesHandler)
+	mux.HandleFunc("/api/file-areas", fileAreasHandler)
 	mux.HandleFunc("/ws", wsHandler)
-
-	// Auth
 	mux.HandleFunc("/api/auth/login", loginHandler)
 	mux.HandleFunc("/api/auth/register", registerHandler)
 
-	// Boards & Messages
-	mux.HandleFunc("/api/boards", boardsHandler)
-	mux.HandleFunc("/api/messages", messagesHandler)
-
-	// File Areas
-	mux.HandleFunc("/api/file-areas", fileAreasHandler)
-
-	// Community
-	mux.HandleFunc("/api/oneliners", onelinerHandler)
-	mux.HandleFunc("/api/last-callers", lastCallersHandler)
-	mux.HandleFunc("/api/stats", statsHandler)
-
 	port := ":8080"
-	fmt.Println("==============================================")
-	fmt.Println("  _   _ _ _   _                 ____  ____  ____  ")
-	fmt.Println(" | | | | | |_(_)_ __ ___   __ _| __ )| __ )/ ___| ")
-	fmt.Println(" | | | | | __| | '_ ` _ \\ / _` |  _ \\|  _ \\\\___ \\ ")
-	fmt.Println(" | |_| | | |_| | | | | | | (_| | |_) | |_) |___) |")
-	fmt.Println("  \\___/|_|\\__|_|_| |_| |_|\\__,_|____/|____/|____/ ")
-	fmt.Println("==============================================")
-	fmt.Printf("  Backend v0.1.0-mvp starting on %s\n", port)
-	fmt.Println("==============================================")
-
+	log.Printf("Starting UltimaBBS DB-backed backend on %s", port)
 	log.Fatal(http.ListenAndServe(port, mux))
 }

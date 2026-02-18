@@ -1,6 +1,3 @@
-# ultimabbs
-Old-Style BBS teleported into year 202X
-
 # UltimaBBS
 
 > *The ultimate BBS experience — reborn for the modern web.*
@@ -11,125 +8,135 @@ Old-Style BBS teleported into year 202X
 
 ## Was ist UltimaBBS?
 
-UltimaBBS ist eine Web-basierte Neuauflage klassischer Mailbox-Systeme der 90er und frühen 2000er — inspiriert von **ProBBS**, **Remote Access** und **SuperBBS**. Alle Features der alten Welt, gebaut mit der Technik von 2025.
+UltimaBBS ist eine Web-basierte Neuauflage klassischer Mailbox-Systeme der 90er und frühen 2000er — inspiriert von **ProBBS**, **Remote Access** und **SuperBBS**. ANSI-Terminal im Browser, Message Areas, File Areas, Door Games — der ganze Underground-Vibe, aber als moderne Webapp.
 
-ANSI-Terminal im Browser. Message Areas. File Areas mit Upload/Download-Ratio. Dupe-Checker. Door Games. Multi-Node. SysOp-Tools. Der ganze Underground-Vibe — aber als moderne Webapp.
+## Quick Start
 
-## Features
+```bash
+git clone https://github.com/questlmuc/ultimabbs.git
+cd ultimabbs
 
-### Klassisch (originalgetreu)
-- 🖥️ ANSI/ASCII-Terminal-Look im Browser
-- 💬 Message Areas (lokal, EchoMail, Netmail)
-- 📁 File Areas mit Upload/Download & Beschreibungen
-- 🎮 Door Games (Plugin-System)
-- 👥 Multi-Node Support
-- 🔐 User-Levels & Zugangsgruppen (SysOp, CoSysOp, User, Newuser)
-- 📋 Bulletins, Oneliners, Last Callers, Statistiken
-- 🗳️ Voting Booths
-- 💬 Split-Screen Chat
-- 🛠️ SysOp-Tools (User Editor, Config, Logs)
+# Migrationen + Build + Run + Test — alles in einem:
+bash scripts/step_run_all.sh
+```
 
-### Elite / Warez-Flair
-- ⚖️ Upload/Download-Ratio pro User
-- 🔍 Dupe-Checker (Hash-basiert, Byte-Compare Fallback)
-- 🏆 Elite-Badges & Rang-System
-- 📊 Detaillierte Transfer-Statistiken
-- 🎨 Customizable ANSI-Themes (NFO-Style)
+Danach erreichbar:
+- **Backend API:** http://localhost:8080
+- **Frontend:** http://localhost:3000
+- **Health:** http://localhost:8080/health
 
-### Modern (2025)
-- 🌐 Web-Frontend mit Terminal-Rendering (xterm.js)
-- 🔌 WebSocket für Echtzeit-Chat & Live-Updates
-- 🔗 REST API
-- 🐘 PostgreSQL Backend
-- 🐳 Docker-Deployment (`docker-compose up` und los)
-- 🔑 Moderne Auth (JWT, optional OAuth2/2FA)
-- 📱 Mobile-friendly (Retro-Look, aber responsive)
-- 🧩 Plugin-System für Door Games & Erweiterungen
+## Vorbedingungen
+
+| Tool | Installation |
+|------|-------------|
+| Docker + Compose | [docker.com](https://docker.com) |
+| Go >= 1.24 | `brew install go` |
+| migrate | `brew install golang-migrate` |
+| jq | `brew install jq` |
+
+## API Endpoints
+
+| Methode | Endpoint | Beschreibung |
+|---------|----------|-------------|
+| GET | `/health` | Health-Check (inkl. DB-Status) |
+| GET | `/api/boards` | Alle Boards auflisten |
+| GET | `/api/messages?board_id=UUID` | Messages eines Boards |
+| POST | `/api/messages` | Neue Message erstellen |
+| GET | `/api/file-areas` | File Areas auflisten |
+| POST | `/api/file-areas` | Neue File Area erstellen |
+| POST | `/api/auth/login` | Login (Stub) |
+| POST | `/api/auth/register` | Register (Stub) |
+
+### Beispiele
+
+```bash
+# Health
+curl -s http://localhost:8080/health | jq .
+
+# Boards holen
+curl -s http://localhost:8080/api/boards | jq .
+
+# Board-UUID holen und Message posten
+BOARD_ID=$(curl -s http://localhost:8080/api/boards | jq -r '.[0].id')
+curl -s -X POST http://localhost:8080/api/messages \
+  -H "Content-Type: application/json" \
+  -d "{\"board_id\":\"$BOARD_ID\",\"author\":\"sysop\",\"subject\":\"Hallo\",\"body\":\"Willkommen!\"}" | jq .
+
+# Messages lesen
+curl -s "http://localhost:8080/api/messages?board_id=$BOARD_ID" | jq .
+```
 
 ## Tech-Stack
 
 | Komponente | Technologie |
 |------------|-------------|
-| Backend | Go (chi router, sqlx, gorilla/websocket) |
-| Frontend | React + TypeScript + xterm.js |
-| Datenbank | PostgreSQL |
-| Auth | JWT (OAuth2/2FA geplant) |
+| Backend | Go (stdlib + lib/pq + google/uuid) |
+| Frontend | React + TypeScript + Vite |
+| Datenbank | PostgreSQL 15 |
 | Deployment | Docker + docker-compose |
-| Logging | Structured JSON (zap) |
-
-## Quickstart
-
-```bash
-# Repo klonen
-git clone https://github.com/questlmuc/ultimabbs.git
-cd ultimabbs
-
-# Starten (Docker erforderlich)
-docker-compose up -d
-
-# Frontend öffnen
-open http://localhost:3000
-```
 
 ## Projektstruktur
 
 ```
 ultimabbs/
 ├── backend/
-│   ├── cmd/ultimabbs/          # Hauptprogramm
-│   ├── internal/
-│   │   ├── auth/               # Authentifizierung (JWT)
-│   │   ├── user/               # User-Management
-│   │   ├── board/              # Message Boards
-│   │   ├── message/            # Nachrichten-Logik
-│   │   ├── files/              # File Areas & Transfers
-│   │   ├── dupecheck/          # Dupe-Erkennung
-│   │   ├── ratio/              # Upload/Download-Ratio
-│   │   ├── stats/              # Statistiken & Last Callers
-│   │   └── ws/                 # WebSocket-Handler
-│   ├── pkg/
-│   │   ├── db/                 # Datenbank-Layer
-│   │   ├── api/                # HTTP-Router & Middleware
-│   │   └── config/             # Konfiguration
-│   └── migrations/             # SQL-Migrationen
+│   ├── cmd/ultimabbs/main.go    # Backend-Server
+│   ├── migrations/              # SQL-Migrationen (0001-0006)
+│   ├── Dockerfile
+│   └── go.mod / go.sum
 ├── frontend/
-│   ├── src/
-│   │   ├── components/         # React-Komponenten
-│   │   ├── terminal/           # xterm.js Integration
-│   │   └── themes/             # ANSI/Retro-Themes
-│   └── public/
-├── docker/
-│   ├── backend.Dockerfile
-│   ├── frontend.Dockerfile
-│   └── postgres/
+│   ├── src/                     # React-App
+│   ├── Dockerfile
+│   └── package.json
+├── scripts/
+│   ├── step_run_all.sh          # Alles: Migrate+Build+Run+Test
+│   ├── test_suite.sh            # Automatisierte Tests
+│   ├── step-migrate.sh          # Nur Migrationen
+│   └── final_deploy_check.sh    # Deploy + Check
 ├── docker-compose.yml
-├── README.md
-├── PROJECT_NOTE.md
-└── LICENSE
+├── PROJECT_NOTE.md              # Architektur & Entscheidungen
+├── PROJECT_RUNBOOK.md           # Runbook (Step A-D)
+└── README.md
+```
+
+## Scripts
+
+| Script | Was es tut |
+|--------|-----------|
+| `bash scripts/step_run_all.sh` | Migrate → Build → Docker Run → Health + Endpoints |
+| `bash scripts/test_suite.sh` | Automatisierte Tests mit jq-Assertions |
+
+## Migrationen
+
+| # | Datei | Beschreibung |
+|---|-------|-------------|
+| 1 | `0001_init.up.sql` | Users-Tabelle |
+| 2 | `0002_init.up.sql` | Boards, Messages, File Areas, Files |
+| 3 | `0003_add_author_column.up.sql` | author-Spalte in messages |
+| 4 | `0004_add_indexes_and_constraints.up.sql` | Index auf board_id |
+| 5 | `0005_add_indexes_and_constraints.up.sql` | Unique-Index users, FK |
+| 6 | `0006_refine_and_optimize.up.sql` | Index auf created_at |
+
+```bash
+migrate -path backend/migrations \
+  -database "postgres://ultuser:ultpass@localhost:5432/ultimabbs?sslmode=disable" up
 ```
 
 ## Roadmap
 
 - [x] **v0.0** — Projektstruktur & Dokumentation
-- [ ] **v0.1** — MVP: Terminal-UI + Login + Message Board + Docker
-- [ ] **v0.2** — File Areas + Upload/Download + Dupe-Checker + Ratio
-- [ ] **v0.3** — Door Games Plugin-System + SysOp-Tools
-- [ ] **v0.4** — Themes, Elite-Badges, ANSI-Art Engine
-- [ ] **v1.0** — Production-ready Release
+- [x] **v0.1** — MVP: Health + Boards + Messages + File Areas + Docker
+- [x] **v0.2** — PostgreSQL-Anbindung, Migrationen, Test-Suite
+- [ ] **v0.3** — Frontend: Terminal-UI (xterm.js) + Login
+- [ ] **v0.4** — Echte JWT-Auth + WebSocket
+- [ ] **v0.5** — File Upload/Download + Dupe-Checker
+- [ ] **v0.6** — Door Games Plugin-System
+- [ ] **v1.0** — Production Release
 
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).
 
-## Inspiration
-
-Dieses Projekt ist eine Hommage an die goldene Ära der BBS-Kultur:
-- ProBBS
-- Remote Access
-- SuperBBS
-- Und all die SysOps, die ihre Telefonleitungen geopfert haben. 📞
-
 ---
 
 *Built with 👾 by [questlmuc](https://github.com/questlmuc)*
-
